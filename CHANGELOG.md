@@ -2,6 +2,12 @@
 
 All notable changes to Knowhere are documented in this file.
 
+## [1.1.0] - 2026-12-13
+
+### Added
+- Added pinch-to-zoom support for mobile devices.
+- Added on-screen zoom controls (+ and −).
+
 ## [1.0.1] - 2026-12-13
 
 ### Changed
