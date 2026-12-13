@@ -41,7 +41,7 @@ To run it locally:
 1. Clone this repository:
 
    ```bash
-   git clone https://github.com/lucasgdasilva/trainpass.git
+   git clone https://github.com/lucasgdasilva/knowhere.git
    ```
 
 2. Open the project folder in your code editor.
