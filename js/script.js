@@ -5,6 +5,8 @@ const searchButton = document.querySelector("#search-button");
 const suggestionsContainer = document.querySelector("#search-suggestions");
 const randomButton = document.querySelector("#random-country");
 const curiosityElement = document.querySelector("#fun-fact");
+const zoomInButton = document.querySelector("#zoom-in");
+const zoomOutButton = document.querySelector("#zoom-out");
 
 const mapCountryCodes = new Set(
     Array.from(map.querySelectorAll("path"))
@@ -152,12 +154,7 @@ function screenToSVG(clientX, clientY) {
     );
 }
 
-container.addEventListener("wheel", (event) => {
-    event.preventDefault();
-
-    const mouse = screenToSVG(event.clientX, event.clientY);
-
-    const factor = Math.exp(event.deltaY * 0.001);
+function zoomAtPoint(factor, pointX, pointY) {
 
     const newWidth = Math.max(
         original.width / MAX_ZOOM,
@@ -170,114 +167,308 @@ container.addEventListener("wheel", (event) => {
     const scale = newWidth / viewBox.width;
     const newHeight = viewBox.height * scale;
 
-    const relativeX = (mouse.x - viewBox.x) / viewBox.width;
-    const relativeY = (mouse.y - viewBox.y) / viewBox.height;
+    const relativeX = (pointX - viewBox.x) / viewBox.width;
+    const relativeY = (pointY - viewBox.y) / viewBox.height;
 
-    viewBox.x = mouse.x - relativeX * newWidth;
-    viewBox.y = mouse.y - relativeY * newHeight;
+    viewBox.x = pointX - relativeX * newWidth;
+    viewBox.y = pointY - relativeY * newHeight;
 
     viewBox.width = newWidth;
     viewBox.height = newHeight;
 
     updateViewBox();
+}
+
+function zoomToCenter(factor) {
+
+    const rect = map.getBoundingClientRect();
+
+    const center = screenToSVG(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2
+    );
+
+    zoomAtPoint(factor, center.x, center.y);
+}
+
+zoomInButton.addEventListener("click", () => {
+    zoomToCenter(0.8);
+});
+
+zoomOutButton.addEventListener("click", () => {
+    zoomToCenter(1.25);
+});
+
+container.addEventListener("wheel", (event) => {
+    event.preventDefault();
+
+    const mouse = screenToSVG(event.clientX, event.clientY);
+
+    const factor = Math.exp(event.deltaY * 0.001);
+
+    zoomAtPoint(factor, mouse.x, mouse.y);
 
 }, { passive: false });
 
 
+
+// Track active pointers (fingers or mouse)
+const activePointers = new Map();
+
 let dragging = false;
+let didDrag = false;
+
+let pressedPath = null;
 
 let startX = 0;
 let startY = 0;
+
 let startViewBox = null;
 let startScaleX = 1;
 let startScaleY = 1;
-let pressedPath = null;
+
 let pointerStartX = 0;
 let pointerStartY = 0;
-let didDrag = false;
+
+let pinchStart = null;
 
 
+// Start tracking a pointer
 map.addEventListener("pointerdown", (event) => {
+
     if (event.button !== 0) return;
 
-    dragging = true;
-    didDrag = false;
-
-    pressedPath = event.target.closest("path");
-
-    pointerStartX = event.clientX;
-    pointerStartY = event.clientY;
-
-    startX = event.clientX;
-    startY = event.clientY;
-
-    startViewBox = { ...viewBox };
-
-    const matrix = map.getScreenCTM();
-
-    startScaleX = matrix.a;
-    startScaleY = matrix.d;
+    activePointers.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY
+    });
 
     map.setPointerCapture(event.pointerId);
 
-    map.style.cursor = "grabbing";
-});
+    // First pointer: prepare for panning or country selection
+    if (activePointers.size === 1) {
 
-map.addEventListener("pointermove", (event) => {
-    if (!dragging) return;
+        dragging = true;
+        didDrag = false;
 
-    const distance = Math.hypot(
-        event.clientX - pointerStartX,
-        event.clientY - pointerStartY
-    );
+        pressedPath = event.target.closest("path");
 
-    if (distance > 5) {
+        pointerStartX = event.clientX;
+        pointerStartY = event.clientY;
+
+        startX = event.clientX;
+        startY = event.clientY;
+
+        startViewBox = { ...viewBox };
+
+        const matrix = map.getScreenCTM();
+
+        startScaleX = matrix.a;
+        startScaleY = matrix.d;
+
+        map.style.cursor = "grabbing";
+    }
+
+    // Second pointer: prepare for pinch-to-zoom
+    else if (activePointers.size === 2) {
+
         didDrag = true;
+        pressedPath = null;
+
+        const pointers = Array.from(activePointers.values());
+
+        const midpoint = {
+            x: (pointers[0].x + pointers[1].x) / 2,
+            y: (pointers[0].y + pointers[1].y) / 2
+        };
+
+        const distance = Math.hypot(
+            pointers[1].x - pointers[0].x,
+            pointers[1].y - pointers[0].y
+        );
+
+        const matrix = map.getScreenCTM();
+
+        pinchStart = {
+            distance,
+            midpoint,
+            viewBox: { ...viewBox },
+            scaleX: matrix.a,
+            scaleY: matrix.d,
+            svgPoint: screenToSVG(midpoint.x, midpoint.y)
+        };
     }
-
-    const deltaX = (event.clientX - startX) / startScaleX;
-    const deltaY = (event.clientY - startY) / startScaleY;
-
-    viewBox.x = startViewBox.x - deltaX;
-    viewBox.y = startViewBox.y - deltaY;
-
-    updateViewBox();
 });
 
-function stopDragging() {
-    if (!dragging) return;
 
-    dragging = false;
+// Track pointer movement
+map.addEventListener("pointermove", (event) => {
 
-    map.style.cursor = "grab";
+    if (!activePointers.has(event.pointerId)) return;
 
-    if (!didDrag) {
+    activePointers.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY
+    });
 
-        if (pressedPath) {
-            chooseCountry(pressedPath);
+    // Two pointers: pinch-to-zoom
+    if (activePointers.size === 2 && pinchStart) {
 
-        } else {
-            deselectCountry();
-        }
+        const pointers = Array.from(activePointers.values());
+
+        const midpoint = {
+            x: (pointers[0].x + pointers[1].x) / 2,
+            y: (pointers[0].y + pointers[1].y) / 2
+        };
+
+        const distance = Math.hypot(
+            pointers[1].x - pointers[0].x,
+            pointers[1].y - pointers[0].y
+        );
+
+        const zoomFactor = distance / pinchStart.distance;
+
+        const newWidth = Math.max(
+            original.width / MAX_ZOOM,
+            Math.min(
+                original.width / MIN_ZOOM,
+                pinchStart.viewBox.width / zoomFactor
+            )
+        );
+
+        const scale = newWidth / pinchStart.viewBox.width;
+        const newHeight = pinchStart.viewBox.height * scale;
+
+        const relativeX =
+            (pinchStart.svgPoint.x - pinchStart.viewBox.x) /
+            pinchStart.viewBox.width;
+
+        const relativeY =
+            (pinchStart.svgPoint.y - pinchStart.viewBox.y) /
+            pinchStart.viewBox.height;
+
+        const deltaX =
+            (midpoint.x - pinchStart.midpoint.x) / pinchStart.scaleX;
+
+        const deltaY =
+            (midpoint.y - pinchStart.midpoint.y) / pinchStart.scaleY;
+
+        viewBox.x =
+            pinchStart.svgPoint.x -
+            relativeX * newWidth -
+            deltaX;
+
+        viewBox.y =
+            pinchStart.svgPoint.y -
+            relativeY * newHeight -
+            deltaY;
+
+        viewBox.width = newWidth;
+        viewBox.height = newHeight;
+
+        updateViewBox();
+
+        return;
     }
 
-    pressedPath = null;
+    // One pointer: normal panning
+    if (activePointers.size === 1 && dragging) {
+
+        const distance = Math.hypot(
+            event.clientX - pointerStartX,
+            event.clientY - pointerStartY
+        );
+
+        if (distance > 5) {
+            didDrag = true;
+        }
+
+        const deltaX = (event.clientX - startX) / startScaleX;
+        const deltaY = (event.clientY - startY) / startScaleY;
+
+        viewBox.x = startViewBox.x - deltaX;
+        viewBox.y = startViewBox.y - deltaY;
+
+        updateViewBox();
+    }
+});
+
+
+// Finish pointer interaction
+function stopDragging(event) {
+
+    if (!activePointers.has(event.pointerId)) return;
+
+    activePointers.delete(event.pointerId);
+
+    // One pointer remains after a pinch:
+    // reset its starting position to avoid sudden jumps
+    if (activePointers.size === 1) {
+
+        const remainingPointer = Array.from(
+            activePointers.values()
+        )[0];
+
+        startX = remainingPointer.x;
+        startY = remainingPointer.y;
+
+        pointerStartX = remainingPointer.x;
+        pointerStartY = remainingPointer.y;
+
+        startViewBox = { ...viewBox };
+
+        const matrix = map.getScreenCTM();
+
+        startScaleX = matrix.a;
+        startScaleY = matrix.d;
+
+        pinchStart = null;
+
+        return;
+    }
+
+    // No pointers remain
+    if (activePointers.size === 0) {
+
+        dragging = false;
+        pinchStart = null;
+
+        map.style.cursor = "grab";
+
+        if (!didDrag) {
+
+            if (pressedPath) {
+                chooseCountry(pressedPath);
+            } else {
+                deselectCountry();
+            }
+        }
+
+        pressedPath = null;
+    }
 }
 
 map.addEventListener("pointerup", stopDragging);
 
 map.addEventListener("pointercancel", () => {
+
+    activePointers.clear();
+
     dragging = false;
+    didDrag = true;
+
+    pinchStart = null;
     pressedPath = null;
+
     map.style.cursor = "grab";
 });
 
-map.addEventListener("lostpointercapture", () => {
-    dragging = false;
-    pressedPath = null;
-    map.style.cursor = "grab";
-});
+map.addEventListener("lostpointercapture", (event) => {
 
+    if (activePointers.has(event.pointerId)) {
+        stopDragging(event);
+    }
+});
 
 
 let supportedCountries = null;
