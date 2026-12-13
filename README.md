@@ -10,7 +10,7 @@ This project was created as a personal web development project to practice front
 
 ## Preview
 
-![Knowhere preview](assets/screenshots/knowhere-preview.png)
+![Knowhere preview](assets/demos/knowhere-preview.png)
 
 ## Features
 
