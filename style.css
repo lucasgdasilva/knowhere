@@ -38,6 +38,20 @@ header a {
     font-size: 1.5rem;
 }
 
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+}
+
+.logo img {
+    width: 25px;
+    height: 25px;
+    object-fit: contain;
+    filter: drop-shadow(2px 0px 0px white) drop-shadow(-1px 0px 0px white) 
+            drop-shadow(0px 2px 0px white) drop-shadow(0px -1px 0px white);
+}
+
 .search-bar {
     width: 320px;
     height: 48px;
@@ -220,8 +234,8 @@ header a {
 
 #world-map path {
     fill: #f1f1f1;
-    stroke: #9c9c9c;
-    stroke-width: 0.1;
+    stroke: #999999;
+    stroke-width: 0.15;
     transition: fill 0.3s ease-in-out,
                 stroke 0.3s ease-in-out;
     z-index: 1;
